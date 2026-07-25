@@ -57,3 +57,4 @@ Update Wrangler
    ```bash
    npm i -D wrangler@latest
    ```
+   
