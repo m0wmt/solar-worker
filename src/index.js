@@ -82,12 +82,13 @@ export class SolarState {
   }
 
   async load() {
+	//this.storage.deleteAll(); // clear all data on startup - so we can start again and test.
+
     if (!this.data) {
       this.data = (await this.storage.get("data")) || {
-        state: { alarme: false, arme: false, secteur: true, vccmv: 0, batSec: 0 },
-        command: null,
+        total: 0,
+		pvnow: 0,
         lastSeen: 0,
-		offlineNotified: false,
       };
     }
     if (!this.data.history) this.data.history = [];
@@ -106,38 +107,54 @@ export class SolarState {
     const data = await this.load();
     const now = Date.now();
 
+	console.log(data);
+	//{"pvnow": "2484", "total": "18.4", "time": "1784989027693", "usedtoday": "", "hotwater": "", "battery": ""}
+
+
     // Pi: publish data, read and CONSUME command
     if (path === "/sync") {
       const body = await request.json().catch(() => ({}));
-      const hadContact = data.lastSeen > 0;              // seen at least once?
-      const wasAlarme  = data.state && data.state.alarme  === true;
-      const wasSecteur = data.state && data.state.secteur === true;
-      const wasArme    = data.state && data.state.arme    === true;
-      if (body.state) data.state = body.state;
-      const isAlarme  = data.state && data.state.alarme  === true;
-      const isSecteur = data.state && data.state.secteur === true;
-      const isArme    = data.state && data.state.arme    === true;
-      data.lastSeen = now;
-      const cmd = data.command;
-      data.command = null;
+	  console.log("sync: ", body);
 
+    //   const hadContact = data.lastSeen > 0;              // seen at least once?
+    //   const wasAlarme  = data.state && data.state.alarme  === true;
+    //   const wasSecteur = data.state && data.state.secteur === true;
+    //   const wasArme    = data.state && data.state.arme    === true;
+    //   if (body.state) data.state = body.state;
+    //   const isAlarme  = data.state && data.state.alarme  === true;
+    //   const isSecteur = data.state && data.state.secteur === true;
+    //   const isArme    = data.state && data.state.arme    === true;
+	  data.pvnow = parseFloat(body.pvnow) || 0;
+	  data.total = parseFloat(body.total) || 0;
+	  data.usedtoday = parseFloat(body.usedtoday) || "n/a";
+	  data.hotwater = parseFloat(body.hotwater) || "n/a";
+	  data.battery = body.battery || "n/a";
+      data.lastSeen = body.time;
+	  
       // Log (Pi events): solar event
-      if (hadContact && wasArme !== isArme)       this.logEvent(isArme ? "arm" : "disarm", now);
-      if (!wasAlarme && isAlarme)                 this.logEvent("intrusion", now);
-      if (hadContact && wasSecteur && !isSecteur) this.logEvent("secteur_off", now);
-      if (hadContact && !wasSecteur && isSecteur) this.logEvent("secteur_on", now);
+	  this.logEvent("solar", now);
+
+	  // battery is LOW or OK
+	  this.logEvent(body.battery === "LOW" ? "battery_low" : "battery_ok", now);
+
+    //   if (hadContact && wasArme !== isArme)       this.logEvent(isArme ? "arm" : "disarm", now);
+    //   if (!wasAlarme && isAlarme)                 this.logEvent("intrusion", now);
+    //   if (hadContact && wasSecteur && !isSecteur) this.logEvent("secteur_off", now);
+    //   if (hadContact && !wasSecteur && isSecteur) this.logEvent("secteur_on", now);
 
 	  await this.storage.put("data", data);
-      return Response.json({ command: cmd });
+      return Response.json({ store: 'store' });
     }
 
     // Web page: read state
     if (path === "/status") {
       const online = data.lastSeen > 0 && now - data.lastSeen < 90_000; // < 90 s
       return Response.json({
-        state: data.state,
-        command: data.command,
-        online,
+        total: data.total,
+        pvnow: data.pvnow,
+		usedtoday: data.usedtoday,
+		hotwater: data.hotwater,
+		battery: data.battery,
         ageSec: data.lastSeen ? Math.floor((now - data.lastSeen) / 1000) : null,
       });
     }
